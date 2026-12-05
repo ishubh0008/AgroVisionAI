@@ -1,8 +1,8 @@
-"""Grad-CAM for the configured PyTorch image classifier.
+"""Grad-CAM for AgroVision AI's locally trained MobileNetV3-Small classifier.
 
-Important: model construction must happen outside torch.inference_mode(), because
-inference tensors cannot be saved for backward. The caller should restart Streamlit
-after updating model_utils.py so a previously cached model is not reused.
+The heatmap is mapped back through the same Resize(256) + CenterCrop(224)
+geometry used by model_utils.preprocess_image. Grad-CAM is an explanation of
+model evidence, not a disease-segmentation mask.
 """
 from __future__ import annotations
 
@@ -16,23 +16,48 @@ from model_utils import preprocess_image
 
 
 def _last_conv_layer(model: nn.Module):
-    layers = [(name, layer) for name, layer in model.named_modules()
-              if isinstance(layer, nn.Conv2d)]
+    """Return the last convolutional layer, suitable for MobileNetV3 features."""
+    layers = [
+        (name, layer)
+        for name, layer in model.named_modules()
+        if isinstance(layer, nn.Conv2d)
+    ]
     if not layers:
-        raise RuntimeError(
-            "Grad-CAM needs a model containing at least one torch.nn.Conv2d layer. "
-            "The loaded architecture exposes no convolutional target layer."
-        )
+        raise RuntimeError("Grad-CAM could not find a Conv2d layer in the loaded model.")
     return layers[-1]
 
 
-def generate_gradcam(model: nn.Module, image: Image.Image, class_index: int,
-                     opacity: float = 0.45):
-    """Return (heatmap PIL image, overlay PIL image, target layer name).
+def _cam_to_original_image(
+    cam: torch.Tensor,
+    original_size: tuple[int, int]
+) -> np.ndarray:
+    """Map the CAM back to the original image dimensions."""
 
-    The heatmap explains spatial features influencing one class score; it is not a
-    segmentation mask and does not prove the highlighted tissue is diseased.
-    """
+    original_w, original_h = original_size
+
+    mapped = F.interpolate(
+        cam[None, None],
+        size=(original_h, original_w),
+        mode="bilinear",
+        align_corners=False
+    )[0, 0]
+
+    arr = mapped.detach().cpu().numpy().astype(np.float32)
+
+    arr -= float(arr.min())
+    max_value = float(arr.max())
+
+    if max_value > 1e-12:
+        arr /= max_value
+
+    return arr
+def generate_gradcam(
+    model: nn.Module,
+    image: Image.Image,
+    class_index: int,
+    opacity: float = 0.45,
+):
+    """Return (heatmap PIL image, overlay PIL image, target layer name)."""
     if not isinstance(image, Image.Image):
         raise ValueError("Expected a Pillow image.")
     image = ImageOps.exif_transpose(image).convert("RGB")
@@ -45,7 +70,7 @@ def generate_gradcam(model: nn.Module, image: Image.Image, class_index: int,
 
     def forward_hook(_module, _inputs, output):
         if not isinstance(output, torch.Tensor):
-            raise RuntimeError("The Grad-CAM target layer did not return a tensor.")
+            raise RuntimeError("Grad-CAM target layer did not return a tensor.")
         activations["value"] = output
         output.register_hook(lambda grad: gradients.__setitem__("value", grad))
 
@@ -53,64 +78,59 @@ def generate_gradcam(model: nn.Module, image: Image.Image, class_index: int,
     try:
         model.eval()
         model.zero_grad(set_to_none=True)
-        # Explicitly leave inference mode and create a normal tensor. This avoids
-        # inference tensors being passed into autograd after an inference-only path.
-        with torch.inference_mode(False):
-            with torch.enable_grad():
-                inputs = preprocess_image(image).detach().clone()
-                inputs.requires_grad_(True)
-                logits = model(inputs)
-                if not isinstance(logits, torch.Tensor) or logits.ndim != 2:
-                    raise RuntimeError("Expected model output shaped [batch, classes].")
-                if class_index < 0 or class_index >= logits.shape[1]:
-                    raise ValueError(
-                        f"Class index {class_index} is outside model output range "
-                        f"0..{logits.shape[1] - 1}."
-                    )
-                if "value" not in activations:
-                    raise RuntimeError("The target convolutional layer did not activate.")
-                score = logits[0, int(class_index)]
-                score.backward()
+        # Grad-CAM must run with autograd enabled, even if called from a Streamlit
+        # prediction block that otherwise uses inference mode.
+        with torch.inference_mode(False), torch.enable_grad():
+            inputs = preprocess_image(image).detach().clone()
+            inputs.requires_grad_(True)
+            logits = model(inputs)
+            if not isinstance(logits, torch.Tensor) or logits.ndim != 2:
+                raise RuntimeError("Expected model output shaped [batch, classes].")
+            if not 0 <= int(class_index) < logits.shape[1]:
+                raise ValueError(
+                    f"Class index {class_index} is outside output range 0..{logits.shape[1]-1}."
+                )
+            score = logits[0, int(class_index)]
+            score.backward()
 
-                grad = gradients.get("value")
-                act = activations["value"]
-                if grad is None:
-                    raise RuntimeError("Gradients were not captured for the target layer.")
-                if act.ndim != 4 or grad.ndim != 4:
-                    raise RuntimeError("Grad-CAM target activations must be 4D feature maps.")
+            grad = gradients.get("value")
+            act = activations.get("value")
+            if grad is None or act is None:
+                raise RuntimeError("Could not capture Grad-CAM activations and gradients.")
+            if act.ndim != 4 or grad.ndim != 4:
+                raise RuntimeError("Grad-CAM target activations must be 4D feature maps.")
 
-                weights = grad.mean(dim=(2, 3), keepdim=True)
-                cam = torch.relu((weights * act).sum(dim=1, keepdim=True))
-                cam = F.interpolate(
-                    cam, size=(image.height, image.width),
-                    mode="bilinear", align_corners=False
-                )[0, 0]
-                cam = cam.detach().cpu().numpy().astype(np.float32)
+            weights = grad.mean(dim=(2, 3), keepdim=True)
+            cam = torch.relu((weights * act).sum(dim=1, keepdim=True))
+            cam = F.interpolate(
+                cam,
+                size=(160, 160),
+                mode="bilinear",
+                align_corners=False
+            )[0, 0].detach()
     finally:
         handle.remove()
         model.zero_grad(set_to_none=True)
 
-    cam -= float(cam.min())
-    max_value = float(cam.max())
-    if max_value > 1e-12:
-        cam /= max_value
-    else:
-        # Flat activation maps are valid output but provide no useful localization.
-        cam = np.zeros_like(cam, dtype=np.float32)
+    cam_array = _cam_to_original_image(cam, image.size)
 
-    # Use OpenCV's perceptually familiar JET map; fall back to a PIL heatmap if
-    # OpenCV is unavailable. Both outputs are derived from the actual Grad-CAM.
     try:
         import cv2
-        heat = cv2.applyColorMap(np.uint8(np.clip(cam, 0, 1) * 255), cv2.COLORMAP_JET)
+        heat = cv2.applyColorMap(
+            np.uint8(np.clip(cam_array, 0, 1) * 255), cv2.COLORMAP_JET
+        )
         heat = cv2.cvtColor(heat, cv2.COLOR_BGR2RGB)
-        heatmap = Image.fromarray(heat, mode="RGB")
+        heatmap = Image.fromarray(heat)
     except ImportError:
-        gray = Image.fromarray(np.uint8(np.clip(cam, 0, 1) * 255), mode="L")
-        heatmap = Image.merge("RGB", (gray, Image.new("L", gray.size), Image.new("L", gray.size)))
+        gray = Image.fromarray(np.uint8(np.clip(cam_array, 0, 1) * 255), mode="L")
+        heatmap = Image.merge(
+            "RGB", (gray, Image.new("L", gray.size), Image.new("L", gray.size))
+        )
 
     base = np.asarray(image, dtype=np.float32)
     heat_arr = np.asarray(heatmap, dtype=np.float32)
-    blended = np.clip(base * (1.0 - opacity) + heat_arr * opacity, 0, 255).astype(np.uint8)
+    blended = np.clip(
+        base * (1.0 - opacity) + heat_arr * opacity, 0, 255
+    ).astype(np.uint8)
     overlay = Image.fromarray(blended, mode="RGB")
     return heatmap, overlay, target_name

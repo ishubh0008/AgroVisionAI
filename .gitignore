@@ -1,0 +1,22 @@
+# Virtual environment
+venv/
+.venv/
+env/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Downloaded model weights (re-downloadable; do not commit)
+models/
+
+# Your private datasets and generated results
+data/dataset/
+results/evaluation_results.json
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
