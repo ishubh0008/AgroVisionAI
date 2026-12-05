@@ -1,139 +1,166 @@
-# 🌿 AgroVision AI — Crop Disease Detection System
+# AgroVision AI — Crop Disease Detection System
 
-A beginner-friendly college project: a Streamlit dashboard that classifies plant-leaf photos with a **real pretrained crop-disease model**, running **locally on the CPU** (no Google Colab, GPU, Drive, notebooks, cloud training or paid APIs).
+A beginner-friendly Streamlit project for local Windows/VS Code inference using a published, fine-tuned crop-leaf disease classifier. It does **not** train a model and does not require Colab, a GPU, paid APIs, or a notebook.
 
-> ⚠️ **Predictions are not a definitive agricultural diagnosis.** Always confirm with a qualified local agricultural expert.
+## Important model details
 
----
+- **Model:** [`Khawajaa/plant-disease-detector`](https://huggingface.co/Khawajaa/plant-disease-detector)
+- **Architecture:** EfficientNet-B4, fine-tuned for 38 PlantVillage classes across 14 crop species.
+- **Framework:** PyTorch / torchvision.
+- **License:** The model card lists MIT. Review the upstream repository and dependency licenses before redistribution.
+- **Weights:** downloaded on first prediction to a local Hugging Face cache. Internet is required for this first download; later use can work offline while the cached checkpoint and architecture source remain available.
+- **Size:** the model card reports about 18.5 million parameters; checkpoint download size can vary. Keep several hundred MB free for Python dependencies, cached weights and temporary files.
+- **Reported metrics:** the model card reports 98.68% top-1 accuracy, 98.75% balanced accuracy, macro F1 0.9864 and 99.99% top-5 accuracy on its held-out PlantVillage test split. These are publisher-reported benchmark results, not results measured by this app and not expected accuracy on farm photos.
 
-## 1. The model (verified from its public model card)
+**Known limitation:** PlantVillage imagery uses relatively controlled backgrounds. Photos from actual fields can be harder. This classifier always selects from its 38 known classes and may produce a misleading score for non-leaf or unfamiliar images. Do not make pesticide or crop-loss decisions from this app alone.
 
-| Item | Detail |
-|---|---|
-| Model | `linkanjarad/mobilenet_v2_1.0_224-plant-disease-identification` on Hugging Face |
-| Link | https://huggingface.co/linkanjarad/mobilenet_v2_1.0_224-plant-disease-identification |
-| Architecture | MobileNetV2 (fine-tuned from `google/mobilenet_v2_1.0_224`) |
-| Format | PyTorch weights, loaded with Hugging Face `transformers` (not TensorFlow/Keras) |
-| Classes | 38 PlantVillage classes (14 crops; healthy + diseased). Labels are read from the model's own `config.json`, never hardcoded |
-| Training data | Kaggle "New Plant Diseases Dataset" (a version of PlantVillage), per the model card |
-| Reported metrics | Accuracy 0.9541, cross-entropy loss 0.15 — **self-reported by the author, not reproduced here** |
-| License | Listed as **"other"** on Hugging Face (terms unclear). This project does **not** redistribute the weights; they are downloaded from the source. Check the terms before any commercial use or redistribution |
+## Project files
 
-**Weights are not bundled.** They are downloaded once on first run (needs internet, about a few tens of MB at most — the exact size is shown on the Hugging Face *Files* tab). After that, everything works **offline**.
-
-**Honest limits:** the model only knows 14 crops, was trained on mostly plain-background lab-style images, and has no "not a leaf" class. Real field photos will often be less accurate.
-
----
-
-## 2. Requirements
-
-- Windows 10/11, **64-bit Python 3.10, 3.11 or 3.12** (install from python.org and tick *Add python.exe to PATH*)
-- VS Code with the *Python* extension
-- About **2 GB free disk space** (PyTorch is the big download) and internet for the first setup only
-- No GPU needed
-
-## 3. Project structure — where every file goes
-
-```
-AgroVisionAI/                  <- the project folder you open in VS Code
-├── app.py                     Streamlit dashboard (all 4 pages)
-├── predict.py                 Image validation, quality checks, real inference
-├── model_utils.py             Model download/loading, label parsing
-├── disease_information.py     General disease info, prevention, cautious next steps
-├── evaluate_local.py          OPTIONAL: measure the model on your own labelled images
-├── selftest.py                Checks that need no model (parsing, validation)
+```text
+AgroVision_AI/
+├── app.py
+├── predict.py
+├── model_utils.py
+├── disease_information.py
 ├── requirements.txt
 ├── README.md
-├── .gitignore
-├── .streamlit/config.toml     Forest-green theme + upload limit
-├── models/                    Model files are downloaded here automatically
-├── results/                   evaluate_local.py writes its results here
-└── data/dataset/              OPTIONAL: your labelled images for evaluation
+└── .gitignore
 ```
 
-## 4. Setup on Windows (VS Code terminal)
+## Windows + VS Code setup
 
-Open VS Code → **Terminal → New Terminal** (PowerShell). Type these one at a time.
+Install Python 3.11 or 3.12 (64-bit) and VS Code. Python 3.13 can have compatibility issues with some PyTorch/torchvision wheels, so Python 3.11 is the safer choice for this project.
+
+Open the `AgroVision_AI` folder in VS Code, then select **Terminal → New Terminal**.
+
+### 1. Create a virtual environment
 
 ```powershell
-# 1. Create the project folder and open it in VS Code
-mkdir C:\Projects\AgroVisionAI
-cd C:\Projects\AgroVisionAI
-code .
+py -3.11 -m venv .venv
 ```
-Now copy all project files into this folder (keep the structure above), and use the VS Code terminal inside it.
+
+If `py -3.11` is not found, install Python 3.11 from https://www.python.org/downloads/ and enable **Add Python to PATH** during setup.
+
+### 2. Activate it
+
+PowerShell:
 
 ```powershell
-# 2. Create the virtual environment
-python -m venv venv
+.\.venv\Scripts\Activate.ps1
+```
 
-# 3. Activate it (you should see (venv) at the start of the prompt)
-venv\Scripts\Activate.ps1
+If PowerShell blocks activation, use this for the current terminal only:
 
-# 4. Install dependencies (takes a few minutes; PyTorch is large)
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\.venv\Scripts\Activate.ps1
+```
+
+Or use Command Prompt terminal:
+
+```bat
+.venv\Scripts\activate.bat
+```
+
+### 3. Update pip and install dependencies
+
+```powershell
 python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+pip install -r requirements.txt
+```
 
-# 5. Check the parts that need no model
-python selftest.py
+PyTorch CPU wheels are sufficient. No GPU setup is required. Installation may take several minutes and use substantial disk space.
 
-# 6. Download the model (internet needed once)
-python model_utils.py
+### 4. Start the dashboard
 
-# 7. Optional: test one image from the command line
-python predict.py "C:\Users\YourName\Pictures\leaf.jpg"
-
-# 8. Launch the dashboard
+```powershell
 python -m streamlit run app.py
 ```
-The browser opens at http://localhost:8501. In VS Code, press `Ctrl+Shift+P` → *Python: Select Interpreter* → choose the one inside `venv`.
 
-> You can skip step 6: if the model is missing, the dashboard shows a **Download model now** button.
+The dashboard should open in your browser, usually at `http://localhost:8501`. Keep the terminal open while using it.
 
-Next time: open the folder, run `venv\Scripts\Activate.ps1`, then `python -m streamlit run app.py`.
+### 5. Run a real prediction
 
-## 5. Using the dashboard
+1. Open **Disease Scanner**.
+2. Upload a clear JPG or PNG leaf image.
+3. Click **Analyse leaf**.
+4. On first use, the app downloads the checkpoint and architecture source. Wait for it to finish.
+5. Review the predicted class, score, top-three classes and cautious guidance.
 
-1. **Diagnose** – upload a leaf photo → crop/condition, confidence, top-3 chart, quality warnings, disease info, prevention, cautious next steps.
-2. **Model Performance** – shows the author's *self-reported* accuracy/loss with caveats. Precision/recall/F1/confusion matrix say **"not yet measured"** until you run `evaluate_local.py`.
-3. **Dataset Explorer** – the 38 classes (from the model config), crop and healthy/diseased charts, search/filter, optional local dataset counts.
-4. **Methodology** – pipeline, model facts, thresholds, limitations, future work.
+No model is bundled in the ZIP. This avoids a very large download attachment; first prediction needs internet. After the first successful download, keep the cache intact for offline inference.
 
-Safeguards: unreadable/corrupt/empty/oversized/tiny images are rejected with a message; a missing or broken model shows a setup panel instead of crashing; confidence below 60% is flagged unreliable; close top-two scores are flagged ambiguous; blur/dark/low-green warnings are shown.
+## Troubleshooting
 
-## 6. Optional: measure real metrics yourself
+### `py -3.11` is not recognized
+Install Python 3.11 (64-bit) and restart VS Code. Check with `py --list`.
 
-Put labelled images in `data/dataset/<class_label>/` (folder names equal to the class labels, e.g. `Tomato___Late_blight`; see the Dataset Explorer for exact names), then:
+### `Activate.ps1 cannot be loaded`
+Run the process-only execution-policy command above, or switch terminal profile to Command Prompt and use `.venv\Scripts\activate.bat`.
+
+### `pip install` fails or Torch/torchvision versions conflict
+Use Python 3.11 64-bit, delete `.venv`, recreate it, then install again. Avoid mixing packages from global Python and the virtual environment.
+
 ```powershell
-python evaluate_local.py --max-per-class 50
+deactivate
+Remove-Item -Recurse -Force .venv
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt
 ```
-Results are saved to `results/evaluation_results.json` and appear on the Model Performance page. Note: PlantVillage images overlap the training data, so that is **not** an independent test.
 
-## 7. Troubleshooting
+### Model download fails
+Check internet access, firewall/proxy settings and available disk space. Restart Streamlit and click Analyse again. The model cache is under your Windows user profile in `.cache\agrovision_ai` (Hugging Face may create subfolders inside it).
 
-| Problem | Fix |
-|---|---|
-| `venv\Scripts\Activate.ps1 cannot be loaded… running scripts is disabled` | Run `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned`, or use `venv\Scripts\activate.bat` in a Command Prompt |
-| `'streamlit' is not recognized` | Always use `python -m streamlit run app.py` with `(venv)` active |
-| `No matching distribution found for torch` | Python is too new/old or 32-bit. Install 64-bit Python 3.11 or 3.12, recreate `venv` |
-| `ModuleNotFoundError` | Venv not active or install incomplete: activate it, rerun `python -m pip install -r requirements.txt` |
-| Model download fails | Check internet/VPN/firewall/free space, then rerun `python model_utils.py`. On a college network try a mobile hotspot |
-| "Model failed to load" / corrupted | Delete `models\plant_disease_mobilenetv2`, run `python model_utils.py` again |
-| Error mentioning `torch.load` / torch version | `python -m pip install --upgrade "torch>=2.6"` |
-| Port 8501 already in use | `python -m streamlit run app.py --server.port 8502` |
-| Very first prediction is slow | Normal: the model loads once, then predictions take a fraction of a second on CPU |
-| Result looks wrong | Check the confidence and warnings; use a sharp, single-leaf, daylight photo of a supported crop |
+### `state_dict` keys do not match
+The upstream repository can change. This project downloads the architecture source from the upstream GitHub `main` branch, so upstream changes may affect compatibility. If this happens, use the model card's linked code revision and checkpoint together; do not randomly change `strict=True` to hide the mismatch.
 
-## 8. Verified vs. still to test
+### Port 8501 is already in use
+```powershell
+python -m streamlit run app.py --server.port 8502
+```
 
-See the status table in the project hand-over notes (or the message that delivered this project). In short: parsing, lookup, image validation and quality checks have automated tests (`python selftest.py`); the real model download and real-image accuracy must be confirmed on your own machine.
+### Dashboard loads but prediction seems wrong
+Use a sharp photo of a single leaf and treat the output as a screening suggestion only. The model has not been validated here on your farm's conditions or local crop varieties.
 
-## 9. Future enhancements (not required)
+## Verification status
 
-Fine-tune on your own field photos; Grad-CAM heat-maps; calibrated confidence and a "not a leaf" detector; independent field-photo evaluation; ONNX/TFLite export.
+- The source files and setup instructions are generated for this project.
+- The model source and model card were checked during project selection.
+- This environment has **not** run your Windows installation, downloaded the checkpoint, or executed a live prediction. Run the steps above to verify it on your machine.
+- The benchmark numbers shown are from the upstream model card, not a local evaluation run.
 
-## 10. Credits
 
-- Model: `linkanjarad/mobilenet_v2_1.0_224-plant-disease-identification` (Hugging Face)
-- Base: `google/mobilenet_v2_1.0_224`
-- Data: PlantVillage — Hughes & Salathé (2015), arXiv:1511.08060
+## Important model coverage note
+The configured pretrained model currently has 38 PlantVillage-style classes. Its supported crop/disease classes are listed in the Dataset Explorer page and in `model_utils.py` (`CLASS_NAMES`). The dashboard does **not** claim that crops outside those classes can be diagnosed. In particular, mango, rice, wheat, cotton, chilli and banana are not supported by this model. Adding those crops requires obtaining a suitable labelled dataset, training or sourcing a compatible model, and evaluating it before claiming support.
+
+## Run locally
+From the project folder in the VS Code terminal, activate your existing virtual environment and run:
+`python -m streamlit run app.py`
+
+The first model load needs an internet connection. After the model and required files are cached, inference can work offline subject to your environment and cached dependencies.
+
+
+## Grad-CAM in the Disease Scanner
+
+After analysing a leaf, open **AI explanation → Generate Grad-CAM visual explanation** in the Disease Scanner report. Adjust the overlay opacity, generate the heatmap, compare the heatmap and overlay, and download the overlay PNG.
+
+Grad-CAM uses gradients from the last convolutional layer exposed by the loaded model. It highlights regions that influence a class score; it is not a pixel-level disease segmentation and cannot prove that highlighted tissue is infected.
+
+### Important after updating the code
+
+Stop Streamlit with `Ctrl+C` and restart it after replacing `model_utils.py` or `gradcam.py`. This ensures the cached model is rebuilt. The model must be constructed outside `torch.inference_mode()` for gradient-based explanations to work.
+
+### Grad-CAM troubleshooting
+
+If Grad-CAM fails:
+1. Restart Streamlit completely (`Ctrl+C`, then `python -m streamlit run app.py`).
+2. Try a clear RGB JPG/PNG leaf image and analyse it again.
+3. Read the full error displayed below the Grad-CAM control. Some custom model architectures may not expose a convolutional layer suitable for standard Grad-CAM.
+4. Normal prediction and Grad-CAM are separate operations; a successful prediction does not guarantee that every architecture supports Grad-CAM.
+
+### Dashboard charts
+
+- Disease Scanner: top-three prediction bar chart for the current uploaded image.
+- Dataset Explorer: bar chart of configured model labels per crop. This is **class coverage**, not a count of dataset images or a performance metric.
+- Model & Metrics: publisher-reported benchmark values are explicitly labelled as external results. Project-specific metrics remain “NOT YET MEASURED” until generated from a held-out test dataset.

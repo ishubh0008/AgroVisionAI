@@ -1,22 +1,19 @@
-# Virtual environment
-venv/
-.venv/
-env/
-
 # Python
 __pycache__/
-*.pyc
-.pytest_cache/
-
-# Downloaded model weights (re-downloadable; do not commit)
-models/
-
-# Your private datasets and generated results
-data/dataset/
-results/evaluation_results.json
-
-# Editor / OS
-.vscode/
-.idea/
+*.py[cod]
+.venv/
+venv/
+.env
+.streamlit/secrets.toml
+# Uploaded images / outputs
+uploads/
+outputs/
+# Model cache/checkpoints
+*.pth
+*.pt
+*.onnx
+model_cache/
+# OS / IDE
 .DS_Store
 Thumbs.db
+.vscode/
