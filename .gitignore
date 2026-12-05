@@ -10,6 +10,7 @@ uploads/
 outputs/
 # Model cache/checkpoints
 *.pth
+!models/agrovision_mobilenetv3_v2/best_model.pth
 *.pt
 *.onnx
 model_cache/
